@@ -61,6 +61,14 @@ h1 .last{display:block;color:#ffdea0;background:linear-gradient(180deg,#fff3cf 8
 #float{animation-duration:1.45s}#shine:before{animation-duration:1.9s}
 .star{animation-duration:1.15s}#prize:before,#prize:after{animation-duration:1.6s}
 @media(prefers-reduced-motion:reduce){#float,#shine:before,.star,#prize:before,#prize:after{animation:none}}
+/* The golden prize now flies through the chocolate swarm, not in the hero. */
+#prize{position:absolute;left:0;top:0;width:88px;height:124px;display:block;perspective:none;isolation:auto;transform-origin:center;will-change:transform;z-index:2}
+#prize:before,#prize:after,#prize .star,#metal{display:none}
+#prize #float{display:block;width:100%;height:100%;background-size:100% 100%;background-repeat:no-repeat;animation:none;filter:none}
+#prize:hover #float{filter:brightness(1.12)}
+#prize.caught #float{animation:catch .6s cubic-bezier(.3,.04,.5,1) both}
+#prize.return #float{animation:appear .72s cubic-bezier(.15,.7,.25,1.3) both}
+.paused #prize #float{animation-play-state:paused}
 </style>
 </head>
 <body>
@@ -92,7 +100,8 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let paused=reduced.matches,W=0,H=0,D=1,cx=0,cy=0,F=0,t=0,last=0,raf=0,score=0,catching=false;
 let px=0,py=0,mx=0,my=0,particles=[],sparks=[],nextBurst=0,small=false,audioOn=false,audioCtx=null;
 let glow,edge,liquid,bar,emoji,goldSprite,darkBar,blackBar;
-let invasion=[],frontLayer,frontCtx,burstCell=0;
+let invasion=[],frontLayer,frontCtx,burstCell=0,goldMotion=null;
+const TUNNEL_SPEED=13.2;
 function makeCanvas(w,h){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function round(c,x,y,w,h,r){r=Math.min(r,w/2,h/2);c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
 function createBar(isGold,dark=0){
@@ -116,6 +125,7 @@ function createBar(isGold,dark=0){
  return c;
 }
 bar=createBar(false);darkBar=createBar(false,1);blackBar=createBar(false,2);goldSprite=createBar(true);
+$('float').style.backgroundImage='url('+goldSprite.toDataURL('image/png')+')';
 emoji=makeCanvas(128,128);{const g=emoji.getContext('2d');g.font='100px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('🍫',64,66)}
 frontLayer=$('invasion-front');frontCtx=frontLayer.getContext('2d');
 function chocolateKind(){const n=Math.random();return n<.34?0:n<.62?4:n<.90?5:1}
@@ -133,9 +143,31 @@ function drawInvasion(dt){
   sprite(p.fore?frontCtx:fctx,chocolateImage(p.kind),p.x,p.y,p.s,p.rot,p.alpha*(p.fore?.78:1),p.kind===0?1:1.4);
  }
 }
+// A single real golden tablet, visually identical to the other sprites.
+// Its continuous trajectory stays within the viewport and is still clickable.
+function goldBounds(){return {x:Math.min(72,W*.22),y:Math.min(85,H*.24)}}
+function steerGold(p){const a=rand(0,TAU),v=small?rand(110,205):rand(180,340);p.vx=Math.cos(a)*v;p.vy=Math.sin(a)*v;p.turn=rand(1.7,3.8)}
+function resetGold(){
+ const b=goldBounds(),side=Math.random()<.5?rand(.07,.29):rand(.71,.93);
+ goldMotion={x:clamp(W*side,b.x,W-b.x),y:rand(b.y,H-b.y),rot:rand(-Math.PI,Math.PI),spin:rand(-2.6,2.6),phase:rand(0,TAU),vx:0,vy:0,turn:0};
+ steerGold(goldMotion);drawGold(0)
+}
+function drawGold(dt){
+ if(!goldMotion)return;
+ const p=goldMotion,b=goldBounds();
+ if(dt>0){
+  p.turn-=dt;if(p.turn<=0)steerGold(p);
+  p.phase+=dt*2.7;p.rot+=p.spin*dt;
+  p.x+=p.vx*dt;p.y+=p.vy*dt;
+  if(p.x<b.x){p.x=b.x;p.vx=Math.abs(p.vx)}else if(p.x>W-b.x){p.x=W-b.x;p.vx=-Math.abs(p.vx)}
+  if(p.y<b.y){p.y=b.y;p.vy=Math.abs(p.vy)}else if(p.y>H-b.y){p.y=H-b.y;p.vy=-Math.abs(p.vy)}
+ }
+ const scale=(small?.76:.91)+Math.sin(p.phase)*(small?.19:.31);
+ prize.style.transform='translate3d('+(p.x-44)+'px,'+(p.y-62)+'px,0) rotate('+p.rot+'rad) scale('+scale+')';
+}
 function resetParticle(p,initial=false){
  const a=rand(0,TAU),r=rand(.3,4.1);
- p.x=Math.cos(a)*r;p.y=Math.sin(a)*r;p.z=initial?rand(1.2,28):rand(21,30);p.v=rand(3.2,8.5);p.rot=rand(0,TAU);p.spin=rand(-4.2,4.2);p.size=rand(.15,.83);p.kind=chocolateKind();return p
+ p.x=Math.cos(a)*r;p.y=Math.sin(a)*r;p.z=initial?rand(1.2,28):rand(21,30);p.v=rand(9.5,23);p.rot=rand(0,TAU);p.spin=rand(-4.2,4.2);p.size=rand(.15,.83);p.kind=chocolateKind();return p
 }
 function resize(){
  W=innerWidth;H=innerHeight;small=W<650;D=Math.min(devicePixelRatio||1,small?1.2:1.5);F=Math.min(W,H)*1.12;cx=W/2;cy=H*.47;
@@ -145,11 +177,11 @@ function resize(){
  edge=ctx.createRadialGradient(cx,cy,Math.min(W,H)*.12,cx,cy,Math.max(W,H)*.68);edge.addColorStop(0,'#1d090300');edge.addColorStop(.7,'#10050105');edge.addColorStop(1,'#10050185');
  liquid=ctx.createLinearGradient(0,0,W,H);liquid.addColorStop(0,'#4e1b09');liquid.addColorStop(.22,'#a45b31');liquid.addColorStop(.39,'#4d1c0c');liquid.addColorStop(.65,'#6d2c12');liquid.addColorStop(.85,'#bb7142');liquid.addColorStop(1,'#351005');
  particles=Array.from({length:small?200:320},()=>resetParticle({},true));
- const n=Math.round(clamp(W*H/1850,small?350:550,1050));invasion=Array.from({length:n},(_,i)=>newInvader(i,n));sparks=[];nextBurst=t;burstCell=0;if(!paused){for(let i=0;i<5;i++)burst(rand(0,W),rand(0,H),small?24:42)}draw(0)
+ const n=Math.round(clamp(W*H/1850,small?350:550,1050));invasion=Array.from({length:n},(_,i)=>newInvader(i,n));sparks=[];nextBurst=t;burstCell=0;resetGold();if(!paused){for(let i=0;i<5;i++)burst(rand(0,W),rand(0,H),small?24:42)}draw(0)
 }
 function project(a,z,r=3.0){
- const twist=a+Math.sin(z*.17+t*.25)*.21+t*.045;
- const radius=r*(1+.075*Math.sin(a*3+z*.55+t*.65)+.035*Math.cos(a*5-z*.39));
+ const twist=a+Math.sin(z*.17+t*.78)*.24+t*.38;
+ const radius=r*(1+.075*Math.sin(a*3+z*.55+t*1.65)+.035*Math.cos(a*5-z*.39-t*.7));
  const k=F/z;
  return {x:cx+mx*(1+4/z)+Math.cos(twist)*radius*k,y:cy+my*(1+4/z)+Math.sin(twist)*radius*k}
 }
@@ -171,7 +203,7 @@ function tile(q,j,z){
  if(z<12){const mid=inset(inner,.15,.13);ctx.beginPath();ctx.moveTo(mid[0].x,mid[0].y);ctx.lineTo(mid[1].x,mid[1].y);ctx.strokeStyle='rgba(255,190,126,'+(depth*.15)+')';ctx.lineWidth=1;ctx.stroke()}
 }
 function tunnel(){
- const sides=small?12:16,step=1.55,travel=(t*3.8)%step;
+ const sides=small?12:16,step=1.55,travel=(t*TUNNEL_SPEED)%step;
  for(let k=16;k>=0;k--){
   let z=1.0+k*step-travel,z2=z+step;if(z2<.45)continue;z=Math.max(.45,z);
   for(let j=0;j<sides;j++){
@@ -184,10 +216,22 @@ function tunnel(){
  const ribbons=small?5:7;
  for(let j=0;j<ribbons;j++){
   const a=j*TAU/ribbons+.24,outer=[],inner=[];
-  for(let z=25;z>=.6;z-=.34){let w=.025+.035*(.5+.5*Math.sin(z*.8+t*.9+j));let ang=a+.085*Math.sin(z*.75-t*1.8+j);outer.push(project(ang-w,z,2.96));inner.push(project(ang+w,z,2.96))}
+  for(let z=25;z>=.6;z-=.34){let w=.025+.035*(.5+.5*Math.sin(z*.8+t*2.8+j));let ang=a+.085*Math.sin(z*.75-t*5.2+j);outer.push(project(ang-w,z,2.96));inner.push(project(ang+w,z,2.96))}
   poly(outer.concat(inner.reverse()),liquid);
   ctx.beginPath();outer.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#ffba7838';ctx.lineWidth=1.6;ctx.stroke();
  }
+}
+// Perspective speed lines follow the same direction as the tunnel walls.
+function speedLines(){
+ ctx.save();ctx.lineCap='round';
+ for(let i=0;i<42;i++){
+  const a=i*TAU/42+Math.sin(i*12.98)*.19;
+  const z=.85+((i*3.731-t*TUNNEL_SPEED*.77)%16+16)%16;
+  const p=project(a,z,2.84),q=project(a,z+1.6,2.84);
+  ctx.strokeStyle='rgba(255,176,112,'+(0.035+0.13*(1-z/17))+')';
+  ctx.lineWidth=clamp(8/z,.65,3);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke()
+ }
+ ctx.restore()
 }
 function sprite(g,img,x,y,size,rot,alpha,ratio=1){g.save();g.translate(x,y);g.rotate(rot);g.globalAlpha=alpha;g.drawImage(img,-size*.5,-size*ratio*.5,size,size*ratio);g.restore()}
 function burst(x,y,n=45,winning=false){
@@ -201,7 +245,7 @@ function burst(x,y,n=45,winning=false){
 }
 function draw(dt){
  t+=dt;mx+=(px-mx)*Math.min(1,dt*4);my+=(py-my)*Math.min(1,dt*4);
- ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);tunnel();
+ ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);tunnel();speedLines();
  const center=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.min(W,H)*.28);center.addColorStop(0,'#b767303b');center.addColorStop(1,'#9c411100');ctx.fillStyle=center;ctx.fillRect(0,0,W,H);
  fctx.clearRect(0,0,W,H);frontCtx.clearRect(0,0,W,H);
  // Continuous chocolate travelling past the camera at several depths.
@@ -216,7 +260,7 @@ function draw(dt){
   sprite(g,chocolateImage(p.kind),x,y,s,p.rot,alpha,p.kind===0?1:1.4);
  }
  ctx.fillStyle=edge;ctx.fillRect(0,0,W,H);
- drawInvasion(dt);
+ drawInvasion(dt);drawGold(dt);
  if(dt>0&&t>=nextBurst){
   nextBurst=t+(small?.095:.065);
   const cols=6,rows=4;
@@ -231,7 +275,7 @@ function draw(dt){
   else sprite(p.fore?frontCtx:fctx,chocolateImage(p.kind),p.x,p.y,s,p.rot,a*(p.fore?.8:1),p.kind===0?1:1.4);
  }
 }
-function tick(now){raf=0;if(paused||document.hidden)return;let dt=last?Math.min(.045,(now-last)/1000):0;last=now;draw(dt);raf=requestAnimationFrame(tick)}
+function tick(now){raf=0;if(paused||document.hidden)return;let dt=last?Math.min(.085,(now-last)/1000):0;last=now;draw(dt);raf=requestAnimationFrame(tick)}
 function stop(){if(raf)cancelAnimationFrame(raf);raf=0;last=0}
 function start(){if(!paused&&!document.hidden&&!raf){last=0;raf=requestAnimationFrame(tick)}}
 function setPaused(value){paused=value;world.classList.toggle('paused',paused);$('motion').setAttribute('aria-pressed',String(paused));$('motion').setAttribute('aria-label',paused?'Relancer les animations':'Mettre en pause les animations');$('motionIcon').setAttribute('d',paused?'m8 5 12 7-12 7z':'M9 5v14m6-14v14');if(paused){stop();sparks=[];draw(0)}else start()}
@@ -242,13 +286,14 @@ $('audio').addEventListener('click',()=>{audioOn=!audioOn;$('audio').setAttribut
 $('motion').addEventListener('click',()=>setPaused(!paused));
 document.addEventListener('pointermove',e=>{if(paused||e.pointerType!=='mouse')return;px=(e.clientX-W/2)/W*38;py=(e.clientY-H/2)/H*30;$('metal').style.setProperty('--ry',clamp((e.clientX-W/2)/W*28,-14,14)+'deg');$('metal').style.setProperty('--rx',clamp(-(e.clientY-H/2)/H*24,-12,12)+'deg')},{passive:true});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('button'))burst(e.clientX,e.clientY,small?95:180)});
+prize.addEventListener('pointerdown',e=>{try{prize.setPointerCapture(e.pointerId)}catch(err){}});
 prize.addEventListener('click',()=>{
  if(catching)return;catching=true;score++;$('count').textContent=String(score).padStart(2,'0');$('announcement').textContent=score+' chocolat'+(score>1?'s':'')+' doré'+(score>1?'s':'')+' trouvé'+(score>1?'s':'')+' !';
  const r=prize.getBoundingClientRect();burst(r.left+r.width/2,r.top+r.height/2,small?220:350,true);sound([523,659,784,1047]);
- if(paused){catching=false;return}
+ if(paused){resetGold();catching=false;return}
  for(const id of ['flash','win']){const el=$(id);el.classList.remove('hit');void el.offsetWidth;el.classList.add('hit')}
  prize.classList.add('caught');prize.setAttribute('aria-disabled','true');
- setTimeout(()=>{prize.classList.remove('caught');prize.classList.add('return');setTimeout(()=>{prize.classList.remove('return');prize.removeAttribute('aria-disabled');catching=false},740)},650)
+ setTimeout(()=>{resetGold();prize.classList.remove('caught');prize.classList.add('return');setTimeout(()=>{prize.classList.remove('return');prize.removeAttribute('aria-disabled');catching=false},740)},650)
 });
 document.addEventListener('visibilitychange',()=>document.hidden?stop():start());
 window.addEventListener('resize',resize,{passive:true});if(reduced.addEventListener)reduced.addEventListener('change',e=>setPaused(e.matches));
